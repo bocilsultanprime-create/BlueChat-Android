@@ -5,121 +5,144 @@ import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.*
 
 class ChatListActivity : Activity() {
 
-private val backgroundColor = Color.rgb(10, 16, 29)
-private val cardColor = Color.rgb(20, 30, 48)
-private val blueColor = Color.rgb(40, 130, 255)
-private val textColor = Color.WHITE
-private val mutedColor = Color.rgb(155, 170, 190)
+private val background = Color.rgb(11, 16, 30)
+private val cardColor = Color.rgb(24, 33, 53)
+private val blue = Color.rgb(0, 170, 255)
+private val white = Color.WHITE
+private val muted = Color.rgb(155, 170, 190)
 
 override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
+    createInterface()
+}
+
+private fun createInterface() {
+
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(24, 28, 24, 24)
-        setBackgroundColor(backgroundColor)
+        setPadding(22, 30, 22, 20)
+        setBackgroundColor(background)
     }
 
+    // HEADER
     val header = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
 
     val title = TextView(this).apply {
-        text = "Chats"
+        text = "Messages"
         textSize = 28f
-        setTextColor(textColor)
         typeface = Typeface.DEFAULT_BOLD
+        setTextColor(white)
     }
 
-    val subtitle = TextView(this).apply {
-        text = "Percakapan BlueChat"
-        textSize = 14f
-        setTextColor(mutedColor)
-        setPadding(0, 6, 0, 0)
-    }
-
-    val titleContainer = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(title)
-        addView(subtitle)
+    val logo = TextView(this).apply {
+        text = "BLUECHAT"
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(blue)
+        gravity = Gravity.CENTER
     }
 
     header.addView(
-        titleContainer,
+        title,
         LinearLayout.LayoutParams(0, -2, 1f)
     )
 
+    header.addView(logo)
+
     root.addView(header)
 
-    val emptyCard = LinearLayout(this).apply {
+    val subtitle = TextView(this).apply {
+        text = "Percakapan pribadi kamu"
+        textSize = 14f
+        setTextColor(muted)
+        setPadding(0, 6, 0, 20)
+    }
+
+    root.addView(subtitle)
+
+    // SEARCH BAR
+    val search = EditText(this).apply {
+        hint = "Cari percakapan..."
+        textSize = 14f
+        setTextColor(white)
+        setHintTextColor(muted)
+        setSingleLine(true)
+        setPadding(18, 14, 18, 14)
+        setBackgroundColor(cardColor)
+    }
+
+    root.addView(
+        search,
+        LinearLayout.LayoutParams(-1, -2)
+    )
+
+    // EMPTY STATE
+    val emptyContainer = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        setPadding(24, 40, 24, 40)
-        setBackgroundColor(cardColor)
+        setPadding(20, 50, 20, 50)
     }
 
     val icon = TextView(this).apply {
         text = "💬"
-        textSize = 48f
+        textSize = 55f
         gravity = Gravity.CENTER
     }
 
     val emptyTitle = TextView(this).apply {
         text = "Belum ada percakapan"
-        textSize = 19f
-        setTextColor(textColor)
+        textSize = 20f
         typeface = Typeface.DEFAULT_BOLD
+        setTextColor(white)
         gravity = Gravity.CENTER
-        setPadding(0, 18, 0, 8)
+        setPadding(0, 20, 0, 10)
     }
 
     val emptyDescription = TextView(this).apply {
-        text = "Hubungkan perangkat Bluetooth untuk mulai mengobrol."
+        text = "Hubungkan perangkat Bluetooth untuk mulai mengirim pesan."
         textSize = 14f
-        setTextColor(mutedColor)
+        setTextColor(muted)
         gravity = Gravity.CENTER
     }
 
-    emptyCard.addView(icon)
-    emptyCard.addView(emptyTitle)
-    emptyCard.addView(emptyDescription)
+    emptyContainer.addView(icon)
+    emptyContainer.addView(emptyTitle)
+    emptyContainer.addView(emptyDescription)
 
-    val cardParams = LinearLayout.LayoutParams(
-        -1,
-        -2
-    ).apply {
-        topMargin = 32
-    }
+    root.addView(
+        emptyContainer,
+        LinearLayout.LayoutParams(
+            -1,
+            0,
+            1f
+        )
+    )
 
-    root.addView(emptyCard, cardParams)
-
-    val backButton = TextView(this).apply {
-        text = "KEMBALI"
-        textSize = 14f
+    // BACK BUTTON
+    val backButton = Button(this).apply {
+        text = "KEMBALI KE BERANDA"
+        textSize = 13f
         typeface = Typeface.DEFAULT_BOLD
-        gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        setBackgroundColor(blueColor)
-        setPadding(20, 16, 20, 16)
+        setTextColor(white)
+        setBackgroundColor(blue)
+
         setOnClickListener {
             finish()
         }
     }
 
-    val buttonParams = LinearLayout.LayoutParams(
-        -1,
-        -2
-    ).apply {
-        topMargin = 24
-    }
-
-    root.addView(backButton, buttonParams)
+    root.addView(
+        backButton,
+        LinearLayout.LayoutParams(-1, -2)
+    )
 
     setContentView(root)
 }
