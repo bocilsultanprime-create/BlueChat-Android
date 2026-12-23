@@ -13,9 +13,30 @@ class ChatActivity : Activity() {
     private lateinit var messageInput: EditText
     private lateinit var scrollView: ScrollView
     private lateinit var statusText: TextView
+    private lateinit var sendButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        createChatInterface()
+
+        ChatSession.onIncomingMessage = { message ->
+            runOnUiThread {
+                addMessage(message, false)
+            }
+        }
+
+        ChatSession.onConnectionChanged = { connected ->
+            runOnUiThread {
+                updateConnectionStatus(connected)
+            }
+        }
+
+        updateConnectionStatus(ChatSession.isConnected)
+        ChatSession.startListening()
+    }
+
+    private fun createChatInterface() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -35,17 +56,22 @@ class ChatActivity : Activity() {
         }
 
         statusText = TextView(this).apply {
-            text = if (ChatSession.isConnected)
-                "● Bluetooth Connected"
-            else
-                "● Not Connected"
-
             textSize = 13f
             setTextColor(Color.WHITE)
         }
 
+        val disconnectButton = Button(this).apply {
+            text = "PUTUSKAN KONEKSI"
+
+            setOnClickListener {
+                ChatSession.disconnect()
+                finish()
+            }
+        }
+
         header.addView(title)
         header.addView(statusText)
+        header.addView(disconnectButton)
 
         scrollView = ScrollView(this)
 
@@ -68,9 +94,8 @@ class ChatActivity : Activity() {
             setSingleLine(true)
         }
 
-        val sendButton = Button(this).apply {
+        sendButton = Button(this).apply {
             text = "Kirim"
-
             setOnClickListener {
                 sendMessage()
             }
@@ -101,17 +126,23 @@ class ChatActivity : Activity() {
         root.addView(bottom)
 
         setContentView(root)
+    }
 
-        // Menerima pesan masuk
-        ChatSession.onIncomingMessage = { message ->
-            addMessage(message, false)
+    private fun updateConnectionStatus(connected: Boolean) {
+
+        if (connected) {
+            statusText.text = "● Bluetooth Connected"
+            statusText.setTextColor(Color.GREEN)
+            sendButton.isEnabled = true
+        } else {
+            statusText.text = "● Disconnected"
+            statusText.setTextColor(Color.RED)
+            sendButton.isEnabled = false
         }
-
-        // Memulai penerimaan pesan
-        ChatSession.startListening()
     }
 
     private fun sendMessage() {
+
         val message = messageInput.text.toString().trim()
 
         if (message.isEmpty()) return
@@ -132,10 +163,8 @@ class ChatActivity : Activity() {
         messageInput.text.clear()
     }
 
-    private fun addMessage(
-        message: String,
-        isMine: Boolean
-    ) {
+    private fun addMessage(message: String, isMine: Boolean) {
+
         val text = TextView(this).apply {
             this.text = message
             textSize = 16f
@@ -143,10 +172,11 @@ class ChatActivity : Activity() {
             setPadding(18, 12, 18, 12)
 
             setBackgroundColor(
-                if (isMine)
+                if (isMine) {
                     Color.rgb(0, 110, 180)
-                else
+                } else {
                     Color.rgb(55, 65, 85)
+                }
             )
         }
 
@@ -155,10 +185,8 @@ class ChatActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
 
-        params.gravity = if (isMine)
-            Gravity.END
-        else
-            Gravity.START
+        params.gravity =
+            if (isMine) Gravity.END else Gravity.START
 
         params.setMargins(5, 5, 5, 10)
 
@@ -170,7 +198,10 @@ class ChatActivity : Activity() {
     }
 
     override fun onDestroy() {
+
         ChatSession.onIncomingMessage = null
+        ChatSession.onConnectionChanged = null
+
         super.onDestroy()
     }
 }
