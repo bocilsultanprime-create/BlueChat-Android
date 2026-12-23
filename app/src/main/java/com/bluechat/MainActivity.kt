@@ -19,6 +19,10 @@ class MainActivity : Activity() {
         BluetoothConnection(this)
     }
 
+    private val pairingManager by lazy {
+        BluetoothPairingManager(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -51,7 +55,6 @@ class MainActivity : Activity() {
 
         val serverButton = Button(this).apply {
             text = "MENUNGGU KONEKSI"
-
             setOnClickListener {
                 startServer()
             }
@@ -59,7 +62,6 @@ class MainActivity : Activity() {
 
         val scanButton = Button(this).apply {
             text = "SCAN BLUETOOTH"
-
             setOnClickListener {
                 startBluetoothScan()
             }
@@ -103,24 +105,27 @@ class MainActivity : Activity() {
             return
         }
 
-        status.text = "Menunggu koneksi dari HP lain..."
-
         try {
+            val manager = BlueBluetoothManager(this)
+
+            if (!manager.isBluetoothEnabled()) {
+                status.text = "Aktifkan Bluetooth dahulu"
+                return
+            }
+
+            status.text = "Menunggu koneksi dari HP lain..."
+
             connectionManager.startServer(
 
                 onConnected = { socket ->
-
                     runOnUiThread {
                         ChatSession.setConnection(socket)
-
                         status.text = "Berhasil terhubung!"
-
                         openChat()
                     }
                 },
 
                 onError = { error ->
-
                     runOnUiThread {
                         status.text =
                             "Server error: ${error.message}"
@@ -162,7 +167,6 @@ class MainActivity : Activity() {
             }
 
             status.text = "Mencari perangkat..."
-
             scanner.startScan()
 
         } catch (e: SecurityException) {
@@ -190,7 +194,7 @@ class MainActivity : Activity() {
         deviceList.addView(item)
     }
 
-    // MODE CLIENT
+    // MODE CLIENT + PAIRING OTOMATIS
     private fun connectToDevice(device: BluetoothDevice) {
 
         if (!BluetoothPermissionManager.hasPermissions(this)) {
@@ -205,30 +209,44 @@ class MainActivity : Activity() {
 
             if (device.bondState != BluetoothDevice.BOND_BONDED) {
 
-                status.text = "Silakan lakukan pairing dahulu"
+                status.text = "Memulai proses pairing..."
 
-                device.createBond()
+                pairingManager.startPairing(
+                    device,
+
+                    onPaired = {
+                        runOnUiThread {
+                            status.text =
+                                "Pairing berhasil! Menghubungkan..."
+
+                            connectToDevice(device)
+                        }
+                    },
+
+                    onFailed = { error ->
+                        runOnUiThread {
+                            status.text = error
+                        }
+                    }
+                )
+
                 return
             }
 
-            status.text = "Menghubungkan..."
+            status.text = "Menghubungkan ke perangkat..."
 
             connectionManager.connect(
                 device,
 
                 onConnected = { socket ->
-
                     runOnUiThread {
                         ChatSession.setConnection(socket)
-
                         status.text = "Terhubung!"
-
                         openChat()
                     }
                 },
 
                 onError = { error ->
-
                     runOnUiThread {
                         status.text =
                             "Koneksi gagal: ${error.message}"
@@ -252,6 +270,8 @@ class MainActivity : Activity() {
         if (::scanner.isInitialized) {
             scanner.stopScan()
         }
+
+        pairingManager.stop()
 
         super.onDestroy()
     }
