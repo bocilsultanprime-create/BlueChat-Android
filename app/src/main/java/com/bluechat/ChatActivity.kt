@@ -1,365 +1,688 @@
 package com.bluechat
 
+import android.Manifest
 import android.app.Activity
-import android.os.Bundle
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.Typeface
-import android.net.Uri
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
-import java.io.ByteArrayOutputStream
+import android.net.Uri
+import java.io.File
+import java.io.FileOutputStream
 
 class ChatActivity : Activity() {
 
-private lateinit var chatLayout: LinearLayout
-private lateinit var messageInput: EditText
-private lateinit var scrollView: ScrollView
-private lateinit var statusText: TextView
-private lateinit var sendButton: Button
-private lateinit var imageButton: Button
+    private lateinit var chatLayout: LinearLayout
+    private lateinit var messageInput: EditText
+    private lateinit var scrollView: ScrollView
+    private lateinit var statusText: TextView
 
-private val imagePickerCode = 200
+    private lateinit var sendButton: Button
+    private lateinit var photoButton: Button
+    private lateinit var voiceButton: Button
 
-private val maxImageSize = 5 * 1024 * 1024
+    private var recorder: MediaRecorder? = null
+    private var recordingFile: File? = null
+    private var isRecording = false
 
-override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
+    private var mediaPlayer: MediaPlayer? = null
 
-    createChatInterface()
+    private val handler = Handler(Looper.getMainLooper())
 
-    ChatSession.onIncomingMessage = { message ->
-        runOnUiThread {
-            addMessage(message, false)
-        }
+    companion object {
+        private const val REQUEST_PHOTO = 201
+        private const val REQUEST_MICROPHONE = 301
+
+        private const val MAX_AUDIO_SIZE = 3 * 1024 * 1024
+        private const val MAX_RECORDING_TIME = 60_000L
     }
 
-    ChatSession.onIncomingImage = { imageBytes ->
-        runOnUiThread {
-            addImage(imageBytes, false)
-        }
-    }
-
-    ChatSession.onConnectionChanged = { connected ->
-        runOnUiThread {
-            updateConnectionStatus(connected)
-        }
-    }
-
-    updateConnectionStatus(ChatSession.isConnected)
-    ChatSession.startListening()
-}
-
-private fun createChatInterface() {
-
-    val root = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setBackgroundColor(Color.rgb(11, 16, 30))
-    }
-
-    val header = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(20, 15, 20, 15)
-        setBackgroundColor(Color.rgb(24, 33, 53))
-    }
-
-    val title = TextView(this).apply {
-        text = "BLUECHAT"
-        textSize = 23f
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(Color.CYAN)
-    }
-
-    statusText = TextView(this).apply {
-        textSize = 13f
-        setTextColor(Color.WHITE)
-    }
-
-    val disconnectButton = Button(this).apply {
-        text = "PUTUSKAN KONEKSI"
-
-        setOnClickListener {
-            ChatSession.disconnect()
-            finish()
-        }
-    }
-
-    header.addView(title)
-    header.addView(statusText)
-    header.addView(disconnectButton)
-
-    scrollView = ScrollView(this)
-
-    chatLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(15, 15, 15, 15)
-    }
-
-    scrollView.addView(chatLayout)
-
-    val bottom = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(8, 8, 8, 8)
-        setBackgroundColor(Color.rgb(24, 33, 53))
-    }
-
-    imageButton = Button(this).apply {
-        text = "＋"
-        textSize = 20f
-
-        setOnClickListener {
-            openGallery()
-        }
-    }
-
-    messageInput = EditText(this).apply {
-        hint = "Ketik pesan..."
-        textSize = 15f
-        setTextColor(Color.WHITE)
-        setHintTextColor(Color.GRAY)
-        setSingleLine(true)
-    }
-
-    sendButton = Button(this).apply {
-        text = "Kirim"
-
-        setOnClickListener {
-            sendMessage()
-        }
-    }
-
-    bottom.addView(imageButton)
-
-    bottom.addView(
-        messageInput,
-        LinearLayout.LayoutParams(
-            0,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            1f
-        )
-    )
-
-    bottom.addView(sendButton)
-
-    root.addView(header)
-
-    root.addView(
-        scrollView,
-        LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            0,
-            1f
-        )
-    )
-
-    root.addView(bottom)
-
-    setContentView(root)
-}
-
-private fun updateConnectionStatus(connected: Boolean) {
-
-    if (connected) {
-        statusText.text = "● Bluetooth Connected"
-        statusText.setTextColor(Color.GREEN)
-    } else {
-        statusText.text = "● Disconnected"
-        statusText.setTextColor(Color.RED)
-    }
-
-    sendButton.isEnabled = connected
-    imageButton.isEnabled = connected
-}
-
-private fun sendMessage() {
-
-    val message = messageInput.text.toString().trim()
-
-    if (message.isEmpty()) return
-
-    if (!ChatSession.isConnected) {
-        Toast.makeText(
-            this,
-            "Bluetooth belum terhubung!",
-            Toast.LENGTH_SHORT
-        ).show()
-        return
-    }
-
-    ChatSession.sendMessage(message)
-
-    addMessage(message, true)
-
-    messageInput.text.clear()
-}
-
-private fun openGallery() {
-
-    if (!ChatSession.isConnected) {
-        Toast.makeText(
-            this,
-            "Hubungkan Bluetooth dahulu",
-            Toast.LENGTH_SHORT
-        ).show()
-        return
-    }
-
-    val intent = android.content.Intent(
-        android.content.Intent.ACTION_OPEN_DOCUMENT
-    ).apply {
-        type = "image/*"
-        addCategory(android.content.Intent.CATEGORY_OPENABLE)
-    }
-
-    startActivityForResult(intent, imagePickerCode)
-}
-
-@Deprecated("Deprecated in Android API")
-override fun onActivityResult(
-    requestCode: Int,
-    resultCode: Int,
-    data: android.content.Intent?
-) {
-    super.onActivityResult(requestCode, resultCode, data)
-
-    if (requestCode == imagePickerCode &&
-        resultCode == RESULT_OK
-    ) {
-
-        val uri: Uri = data?.data ?: return
-
-        sendImage(uri)
-    }
-}
-
-private fun sendImage(uri: Uri) {
-
-    try {
-
-        val bitmap = contentResolver
-            .openInputStream(uri)
-            ?.use {
-                BitmapFactory.decodeStream(it)
-            } ?: throw Exception("Foto tidak bisa dibuka")
-
-        val output = ByteArrayOutputStream()
-
-        bitmap.compress(
-            android.graphics.Bitmap.CompressFormat.JPEG,
-            75,
-            output
-        )
-
-        val imageBytes = output.toByteArray()
-
-        bitmap.recycle()
-
-        if (imageBytes.size > maxImageSize) {
+    private val recordingTimeout = Runnable {
+        if (isRecording) {
             Toast.makeText(
                 this,
-                "Foto terlalu besar",
+                "Batas rekaman 60 detik tercapai",
                 Toast.LENGTH_SHORT
             ).show()
+
+            stopRecordingAndSend()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        createChatInterface()
+
+        ChatSession.onIncomingMessage = { message ->
+            runOnUiThread {
+                addMessage(message, false)
+            }
+        }
+
+        ChatSession.onIncomingImage = { bytes ->
+            runOnUiThread {
+                addImageMessage(bytes, false)
+            }
+        }
+
+        ChatSession.onIncomingAudio = { bytes ->
+            runOnUiThread {
+                addAudioMessage(bytes, false)
+            }
+        }
+
+        ChatSession.onConnectionChanged = { connected ->
+            runOnUiThread {
+                updateConnectionStatus(connected)
+            }
+        }
+
+        updateConnectionStatus(ChatSession.isConnected)
+
+        ChatSession.startListening()
+    }
+
+    private fun createChatInterface() {
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(15, 20, 35))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 15, 20, 15)
+            setBackgroundColor(Color.rgb(20, 35, 60))
+        }
+
+        val title = TextView(this).apply {
+            text = "BlueChat"
+            textSize = 23f
+            setTextColor(Color.CYAN)
+        }
+
+        statusText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.WHITE)
+        }
+
+        val disconnectButton = Button(this).apply {
+            text = "PUTUSKAN KONEKSI"
+
+            setOnClickListener {
+                if (isRecording) {
+                    cancelRecording()
+                }
+
+                ChatSession.disconnect()
+                finish()
+            }
+        }
+
+        header.addView(title)
+        header.addView(statusText)
+        header.addView(disconnectButton)
+
+        scrollView = ScrollView(this)
+
+        chatLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(15, 15, 15, 15)
+        }
+
+        scrollView.addView(chatLayout)
+
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(5, 8, 5, 8)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        photoButton = Button(this).apply {
+            text = "📷"
+
+            setOnClickListener {
+                openPhotoPicker()
+            }
+        }
+
+        messageInput = EditText(this).apply {
+            hint = "Ketik pesan..."
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setSingleLine(true)
+        }
+
+        sendButton = Button(this).apply {
+            text = "Kirim"
+
+            setOnClickListener {
+                sendMessage()
+            }
+        }
+
+        voiceButton = Button(this).apply {
+            text = "🎙️"
+
+            setOnClickListener {
+                toggleRecording()
+            }
+        }
+
+        bottom.addView(photoButton)
+
+        bottom.addView(
+            messageInput,
+            LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
+
+        bottom.addView(sendButton)
+        bottom.addView(voiceButton)
+
+        root.addView(header)
+
+        root.addView(
+            scrollView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        root.addView(bottom)
+
+        setContentView(root)
+    }
+
+    private fun updateConnectionStatus(connected: Boolean) {
+
+        if (connected) {
+            statusText.text = "● Bluetooth Connected"
+            statusText.setTextColor(Color.GREEN)
+        } else {
+            statusText.text = "● Disconnected"
+            statusText.setTextColor(Color.RED)
+        }
+
+        sendButton.isEnabled = connected
+        photoButton.isEnabled = connected
+        voiceButton.isEnabled = connected && !isRecording
+    }
+
+    private fun sendMessage() {
+
+        val message = messageInput.text.toString().trim()
+
+        if (message.isEmpty()) return
+
+        if (!ChatSession.isConnected) {
+            showToast("Bluetooth belum terhubung!")
             return
         }
 
-        ChatSession.sendImage(imageBytes)
+        ChatSession.sendMessage(message)
 
-        addImage(imageBytes, true)
+        addMessage(message, true)
 
-    } catch (e: Exception) {
+        messageInput.text.clear()
+    }
+
+    private fun addMessage(message: String, isMine: Boolean) {
+
+        val text = TextView(this).apply {
+            this.text = message
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(18, 12, 18, 12)
+
+            setBackgroundColor(
+                if (isMine) {
+                    Color.rgb(0, 110, 180)
+                } else {
+                    Color.rgb(55, 65, 85)
+                }
+            )
+        }
+
+        addBubble(text, isMine)
+    }
+
+    private fun openPhotoPicker() {
+
+        if (!ChatSession.isConnected) {
+            showToast("Bluetooth belum terhubung")
+            return
+        }
+
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+
+        startActivityForResult(intent, REQUEST_PHOTO)
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (
+            requestCode == REQUEST_PHOTO &&
+            resultCode == RESULT_OK
+        ) {
+            val uri = data?.data ?: return
+
+            sendImage(uri)
+        }
+    }
+
+    private fun sendImage(uri: Uri) {
+
+        try {
+            val bitmap = contentResolver
+                .openInputStream(uri)
+                ?.use {
+                    BitmapFactory.decodeStream(it)
+                }
+
+            if (bitmap == null) {
+                showToast("Foto tidak bisa dibaca")
+                return
+            }
+
+            val output = java.io.ByteArrayOutputStream()
+
+            bitmap.compress(
+                android.graphics.Bitmap.CompressFormat.JPEG,
+                75,
+                output
+            )
+
+            val bytes = output.toByteArray()
+
+            if (bytes.size > 5 * 1024 * 1024) {
+                showToast("Foto maksimal 5 MB")
+                return
+            }
+
+            ChatSession.sendImage(bytes)
+
+            addImageMessage(bytes, true)
+
+        } catch (e: Exception) {
+            showToast("Gagal mengirim foto: ${e.message}")
+        }
+    }
+
+    private fun addImageMessage(
+        bytes: ByteArray,
+        isMine: Boolean
+    ) {
+
+        val bitmap = BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size
+        ) ?: return
+
+        val image = ImageView(this).apply {
+            setImageBitmap(bitmap)
+            adjustViewBounds = true
+            maxWidth = 550
+            maxHeight = 550
+            setPadding(8, 8, 8, 8)
+        }
+
+        addBubble(image, isMine)
+    }
+
+    private fun toggleRecording() {
+
+        if (!ChatSession.isConnected) {
+            showToast("Bluetooth belum terhubung")
+            return
+        }
+
+        if (isRecording) {
+            stopRecordingAndSend()
+            return
+        }
+
+        if (
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                REQUEST_MICROPHONE
+            )
+            return
+        }
+
+        startRecording()
+    }
+
+    private fun startRecording() {
+
+        try {
+
+            val file = File(
+                cacheDir,
+                "voice_${System.currentTimeMillis()}.m4a"
+            )
+
+            val newRecorder = MediaRecorder()
+
+            newRecorder.setAudioSource(
+                MediaRecorder.AudioSource.MIC
+            )
+
+            newRecorder.setOutputFormat(
+                MediaRecorder.OutputFormat.MPEG_4
+            )
+
+            newRecorder.setAudioEncoder(
+                MediaRecorder.AudioEncoder.AAC
+            )
+
+            newRecorder.setAudioEncodingBitRate(64000)
+            newRecorder.setAudioSamplingRate(44100)
+
+            newRecorder.setOutputFile(file.absolutePath)
+
+            newRecorder.prepare()
+            newRecorder.start()
+
+            recorder = newRecorder
+            recordingFile = file
+            isRecording = true
+
+            voiceButton.text = "⏹ Stop"
+            voiceButton.isEnabled = true
+
+            sendButton.isEnabled = false
+            photoButton.isEnabled = false
+
+            showToast("Merekam suara...")
+
+            handler.postDelayed(
+                recordingTimeout,
+                MAX_RECORDING_TIME
+            )
+
+        } catch (e: Exception) {
+
+            recorder?.release()
+            recorder = null
+            isRecording = false
+
+            showToast("Gagal memulai rekaman")
+        }
+    }
+
+    private fun stopRecordingAndSend() {
+
+        if (!isRecording) return
+
+        handler.removeCallbacks(recordingTimeout)
+
+        val file = recordingFile
+
+        try {
+
+            recorder?.stop()
+
+        } catch (e: RuntimeException) {
+
+            showToast("Rekaman terlalu singkat atau gagal")
+
+            file?.delete()
+
+            releaseRecorder()
+            updateConnectionStatus(ChatSession.isConnected)
+
+            return
+        }
+
+        releaseRecorder()
+
+        if (file == null || !file.exists()) {
+            showToast("File rekaman tidak ditemukan")
+            updateConnectionStatus(ChatSession.isConnected)
+            return
+        }
+
+        try {
+
+            val bytes = file.readBytes()
+
+            if (bytes.isEmpty() || bytes.size > MAX_AUDIO_SIZE) {
+                showToast("Ukuran voice note tidak valid")
+                file.delete()
+                updateConnectionStatus(ChatSession.isConnected)
+                return
+            }
+
+            if (!ChatSession.isConnected) {
+                showToast("Koneksi Bluetooth terputus")
+                file.delete()
+                updateConnectionStatus(false)
+                return
+            }
+
+            ChatSession.sendAudio(bytes)
+
+            addAudioMessage(bytes, true)
+
+            showToast("Voice note dikirim")
+
+        } catch (e: Exception) {
+
+            showToast("Gagal mengirim voice note")
+
+        } finally {
+
+            file.delete()
+
+            updateConnectionStatus(ChatSession.isConnected)
+        }
+    }
+
+    private fun releaseRecorder() {
+
+        try {
+            recorder?.release()
+        } catch (_: Exception) {
+        }
+
+        recorder = null
+        recordingFile = null
+        isRecording = false
+    }
+
+    private fun cancelRecording() {
+
+        handler.removeCallbacks(recordingTimeout)
+
+        try {
+            recorder?.stop()
+        } catch (_: Exception) {
+        }
+
+        releaseRecorder()
+
+        updateConnectionStatus(ChatSession.isConnected)
+    }
+
+    private fun addAudioMessage(
+        bytes: ByteArray,
+        isMine: Boolean
+    ) {
+
+        val audioFile = File(
+            cacheDir,
+            "received_voice_${System.currentTimeMillis()}.m4a"
+        )
+
+        try {
+            FileOutputStream(audioFile).use {
+                it.write(bytes)
+            }
+        } catch (e: Exception) {
+            showToast("Voice note gagal disimpan")
+            return
+        }
+
+        val button = Button(this).apply {
+
+            text = if (isMine) {
+                "▶ Voice Note Terkirim"
+            } else {
+                "▶ Voice Note Diterima"
+            }
+
+            setOnClickListener {
+                playAudio(audioFile)
+            }
+        }
+
+        addBubble(button, isMine)
+    }
+
+    private fun playAudio(file: File) {
+
+        try {
+
+            mediaPlayer?.release()
+            mediaPlayer = null
+
+            val player = MediaPlayer()
+
+            mediaPlayer = player
+
+            player.setDataSource(file.absolutePath)
+
+            player.setOnPreparedListener {
+                it.start()
+                showToast("Memutar voice note")
+            }
+
+            player.setOnCompletionListener {
+                it.release()
+                if (mediaPlayer === it) {
+                    mediaPlayer = null
+                }
+            }
+
+            player.setOnErrorListener { mp, _, _ ->
+                mp.release()
+                if (mediaPlayer === mp) {
+                    mediaPlayer = null
+                }
+                showToast("Gagal memutar audio")
+                true
+            }
+
+            player.prepareAsync()
+
+        } catch (e: Exception) {
+
+            mediaPlayer?.release()
+            mediaPlayer = null
+
+            showToast("Audio tidak bisa diputar")
+        }
+    }
+
+    private fun addBubble(
+        view: android.view.View,
+        isMine: Boolean
+    ) {
+
+        val params = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        params.gravity =
+            if (isMine) Gravity.END else Gravity.START
+
+        params.setMargins(5, 5, 5, 10)
+
+        chatLayout.addView(view, params)
+
+        scrollView.post {
+            scrollView.fullScroll(ScrollView.FOCUS_DOWN)
+        }
+    }
+
+    private fun showToast(message: String) {
 
         Toast.makeText(
             this,
-            "Gagal mengirim foto: ${e.message}",
-            Toast.LENGTH_LONG
+            message,
+            Toast.LENGTH_SHORT
         ).show()
     }
-}
 
-private fun addMessage(
-    message: String,
-    isMine: Boolean
-) {
-
-    val text = TextView(this).apply {
-        this.text = message
-        textSize = 16f
-        setTextColor(Color.WHITE)
-        setPadding(18, 12, 18, 12)
-
-        setBackgroundColor(
-            if (isMine) {
-                Color.rgb(0, 110, 180)
-            } else {
-                Color.rgb(55, 65, 85)
-            }
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
         )
+
+        if (requestCode == REQUEST_MICROPHONE) {
+
+            if (
+                grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            ) {
+                startRecording()
+            } else {
+                showToast("Izin mikrofon diperlukan untuk voice note")
+            }
+        }
     }
 
-    val params = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    override fun onDestroy() {
 
-    params.gravity =
-        if (isMine) Gravity.END else Gravity.START
+        handler.removeCallbacks(recordingTimeout)
 
-    params.setMargins(5, 5, 5, 10)
+        if (isRecording) {
+            cancelRecording()
+        }
 
-    chatLayout.addView(text, params)
+        mediaPlayer?.release()
+        mediaPlayer = null
 
-    scrollToBottom()
-}
+        ChatSession.onIncomingMessage = null
+        ChatSession.onIncomingImage = null
+        ChatSession.onIncomingAudio = null
+        ChatSession.onConnectionChanged = null
 
-private fun addImage(
-    imageBytes: ByteArray,
-    isMine: Boolean
-) {
-
-    val bitmap = BitmapFactory.decodeByteArray(
-        imageBytes,
-        0,
-        imageBytes.size
-    ) ?: return
-
-    val image = ImageView(this).apply {
-        setImageBitmap(bitmap)
-        adjustViewBounds = true
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        setBackgroundColor(Color.rgb(35, 45, 65))
+        super.onDestroy()
     }
-
-    val params = LinearLayout.LayoutParams(
-        240,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-    )
-
-    params.gravity =
-        if (isMine) Gravity.END else Gravity.START
-
-    params.setMargins(5, 8, 5, 12)
-
-    chatLayout.addView(image, params)
-
-    scrollToBottom()
-}
-
-private fun scrollToBottom() {
-    scrollView.post {
-        scrollView.fullScroll(ScrollView.FOCUS_DOWN)
-    }
-}
-
-override fun onDestroy() {
-
-    ChatSession.onIncomingMessage = null
-    ChatSession.onIncomingImage = null
-    ChatSession.onConnectionChanged = null
-
-    super.onDestroy()
-}
-
 }
