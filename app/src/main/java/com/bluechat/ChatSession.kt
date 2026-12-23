@@ -11,6 +11,9 @@ object ChatSession {
         private set
 
     var onIncomingMessage: ((String) -> Unit)? = null
+
+    var onIncomingImage: ((ByteArray) -> Unit)? = null
+
     var onConnectionChanged: ((Boolean) -> Unit)? = null
 
     fun setConnection(bluetoothSocket: BluetoothSocket) {
@@ -24,6 +27,10 @@ object ChatSession {
 
             onMessageReceived = { message ->
                 onIncomingMessage?.invoke(message)
+            },
+
+            onImageReceived = { imageBytes ->
+                onIncomingImage?.invoke(imageBytes)
             },
 
             onError = {
@@ -40,9 +47,14 @@ object ChatSession {
     }
 
     fun sendMessage(message: String) {
-
         if (isConnected) {
             messageManager?.sendMessage(message)
+        }
+    }
+
+    fun sendImage(imageBytes: ByteArray) {
+        if (isConnected) {
+            messageManager?.sendImage(imageBytes)
         }
     }
 
