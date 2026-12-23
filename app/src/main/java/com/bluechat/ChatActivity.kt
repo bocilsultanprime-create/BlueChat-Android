@@ -12,6 +12,7 @@ class ChatActivity : Activity() {
     private lateinit var chatLayout: LinearLayout
     private lateinit var messageInput: EditText
     private lateinit var scrollView: ScrollView
+    private lateinit var statusText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -21,16 +22,31 @@ class ChatActivity : Activity() {
             setBackgroundColor(Color.rgb(15, 20, 35))
         }
 
-        // Header
-        val header = TextView(this).apply {
-            text = "  BlueChat  •  Chat Room"
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            setPadding(20, 25, 20, 25)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 15, 20, 15)
             setBackgroundColor(Color.rgb(20, 35, 60))
         }
 
-        // Area percakapan
+        val title = TextView(this).apply {
+            text = "BlueChat"
+            textSize = 23f
+            setTextColor(Color.CYAN)
+        }
+
+        statusText = TextView(this).apply {
+            text = if (ChatSession.isConnected)
+                "● Bluetooth Connected"
+            else
+                "● Not Connected"
+
+            textSize = 13f
+            setTextColor(Color.WHITE)
+        }
+
+        header.addView(title)
+        header.addView(statusText)
+
         scrollView = ScrollView(this)
 
         chatLayout = LinearLayout(this).apply {
@@ -40,7 +56,6 @@ class ChatActivity : Activity() {
 
         scrollView.addView(chatLayout)
 
-        // Area input
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(10, 10, 10, 10)
@@ -48,22 +63,16 @@ class ChatActivity : Activity() {
 
         messageInput = EditText(this).apply {
             hint = "Ketik pesan..."
-            setHintTextColor(Color.GRAY)
             setTextColor(Color.WHITE)
-            textSize = 15f
+            setHintTextColor(Color.GRAY)
             setSingleLine(true)
-            setBackgroundColor(Color.rgb(35, 45, 65))
         }
 
         val sendButton = Button(this).apply {
             text = "Kirim"
-            setOnClickListener {
-                val message = messageInput.text.toString().trim()
 
-                if (message.isNotEmpty()) {
-                    addMessage(message)
-                    messageInput.text.clear()
-                }
+            setOnClickListener {
+                sendMessage()
             }
         }
 
@@ -92,15 +101,53 @@ class ChatActivity : Activity() {
         root.addView(bottom)
 
         setContentView(root)
+
+        // Menerima pesan masuk
+        ChatSession.onIncomingMessage = { message ->
+            addMessage(message, false)
+        }
+
+        // Memulai penerimaan pesan
+        ChatSession.startListening()
     }
 
-    private fun addMessage(message: String) {
+    private fun sendMessage() {
+        val message = messageInput.text.toString().trim()
+
+        if (message.isEmpty()) return
+
+        if (!ChatSession.isConnected) {
+            Toast.makeText(
+                this,
+                "Bluetooth belum terhubung!",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        ChatSession.sendMessage(message)
+
+        addMessage(message, true)
+
+        messageInput.text.clear()
+    }
+
+    private fun addMessage(
+        message: String,
+        isMine: Boolean
+    ) {
         val text = TextView(this).apply {
             this.text = message
             textSize = 16f
             setTextColor(Color.WHITE)
-            setPadding(15, 12, 15, 12)
-            setBackgroundColor(Color.rgb(0, 110, 180))
+            setPadding(18, 12, 18, 12)
+
+            setBackgroundColor(
+                if (isMine)
+                    Color.rgb(0, 110, 180)
+                else
+                    Color.rgb(55, 65, 85)
+            )
         }
 
         val params = LinearLayout.LayoutParams(
@@ -108,7 +155,11 @@ class ChatActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
 
-        params.gravity = Gravity.END
+        params.gravity = if (isMine)
+            Gravity.END
+        else
+            Gravity.START
+
         params.setMargins(5, 5, 5, 10)
 
         chatLayout.addView(text, params)
@@ -116,5 +167,10 @@ class ChatActivity : Activity() {
         scrollView.post {
             scrollView.fullScroll(ScrollView.FOCUS_DOWN)
         }
+    }
+
+    override fun onDestroy() {
+        ChatSession.onIncomingMessage = null
+        super.onDestroy()
     }
 }
