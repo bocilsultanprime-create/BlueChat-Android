@@ -7,21 +7,30 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
 
+data class RemoteProfile(
+    val username: String,
+    val photoBytes: ByteArray?
+)
+
 class ChatMessageManager(
     private val socket: BluetoothSocket,
     private val onMessageReceived: (String) -> Unit,
     private val onImageReceived: (ByteArray) -> Unit,
     private val onAudioReceived: (ByteArray) -> Unit,
-    private val onError: (Exception) -> Unit
+    private val onError: (Exception) -> Unit,
+    private val onProfileReceived: (RemoteProfile) -> Unit = {}
 ) {
 
     companion object {
         private const val TYPE_TEXT = 1
         private const val TYPE_IMAGE = 2
         private const val TYPE_AUDIO = 3
+        private const val TYPE_PROFILE = 4
 
         private const val MAX_IMAGE_SIZE = 5 * 1024 * 1024
         private const val MAX_AUDIO_SIZE = 3 * 1024 * 1024
+        private const val MAX_PROFILE_PHOTO_SIZE = 512 * 1024
+        private const val MAX_USERNAME_LENGTH = 64
     }
 
     private val input = DataInputStream(socket.inputStream)
@@ -84,6 +93,42 @@ class ChatMessageManager(
                             }
                         }
 
+                        TYPE_PROFILE -> {
+
+                            val username = input.readUTF()
+
+                            if (username.isBlank() ||
+                                username.length > MAX_USERNAME_LENGTH
+                            ) {
+                                throw IOException("Username tidak valid")
+                            }
+
+                            val photoSize = input.readInt()
+
+                            if (photoSize < -1 ||
+                                photoSize > MAX_PROFILE_PHOTO_SIZE
+                            ) {
+                                throw IOException("Ukuran foto profil tidak valid")
+                            }
+
+                            val photoBytes = if (photoSize > 0) {
+                                ByteArray(photoSize).also {
+                                    input.readFully(it)
+                                }
+                            } else {
+                                null
+                            }
+
+                            val profile = RemoteProfile(
+                                username = username,
+                                photoBytes = photoBytes
+                            )
+
+                            mainHandler.post {
+                                onProfileReceived(profile)
+                            }
+                        }
+
                         else -> {
                             throw IOException(
                                 "Jenis pesan tidak dikenal: $type"
@@ -106,6 +151,7 @@ class ChatMessageManager(
         }.start()
     }
 
+    // SEND TEXT MESSAGE
     fun sendMessage(message: String) {
 
         Thread {
@@ -116,23 +162,70 @@ class ChatMessageManager(
                     output.flush()
                 }
             } catch (e: Exception) {
-                mainHandler.post {
-                    onError(e)
-                }
+                reportError(e)
             }
         }.start()
     }
 
+    // SEND IMAGE
     fun sendImage(bytes: ByteArray) {
 
         sendBinary(TYPE_IMAGE, bytes, MAX_IMAGE_SIZE, "Foto")
     }
 
+    // SEND AUDIO
     fun sendAudio(bytes: ByteArray) {
 
         sendBinary(TYPE_AUDIO, bytes, MAX_AUDIO_SIZE, "Audio")
     }
 
+    // SEND PROFILE
+    fun sendProfile(
+        username: String,
+        photoBytes: ByteArray?
+    ) {
+
+        val cleanUsername = username.trim()
+
+        if (cleanUsername.isBlank() ||
+            cleanUsername.length > MAX_USERNAME_LENGTH
+        ) {
+            reportError(IOException("Username tidak valid"))
+            return
+        }
+
+        if (photoBytes != null &&
+            photoBytes.size > MAX_PROFILE_PHOTO_SIZE
+        ) {
+            reportError(IOException("Foto profil terlalu besar"))
+            return
+        }
+
+        Thread {
+            try {
+                synchronized(writeLock) {
+
+                    output.writeByte(TYPE_PROFILE)
+
+                    output.writeUTF(cleanUsername)
+
+                    if (photoBytes == null || photoBytes.isEmpty()) {
+                        output.writeInt(-1)
+                    } else {
+                        output.writeInt(photoBytes.size)
+                        output.write(photoBytes)
+                    }
+
+                    output.flush()
+                }
+
+            } catch (e: Exception) {
+                reportError(e)
+            }
+        }.start()
+    }
+
+    // SEND BINARY DATA
     private fun sendBinary(
         type: Int,
         bytes: ByteArray,
@@ -141,26 +234,32 @@ class ChatMessageManager(
     ) {
 
         if (bytes.isEmpty() || bytes.size > maxSize) {
-            mainHandler.post {
-                onError(IOException("$label terlalu besar atau kosong"))
-            }
+            reportError(
+                IOException("$label terlalu besar atau kosong")
+            )
             return
         }
 
         Thread {
             try {
                 synchronized(writeLock) {
+
                     output.writeByte(type)
                     output.writeInt(bytes.size)
                     output.write(bytes)
                     output.flush()
                 }
+
             } catch (e: Exception) {
-                mainHandler.post {
-                    onError(e)
-                }
+                reportError(e)
             }
         }.start()
+    }
+
+    private fun reportError(e: Exception) {
+        mainHandler.post {
+            onError(e)
+        }
     }
 
     fun stop() {
