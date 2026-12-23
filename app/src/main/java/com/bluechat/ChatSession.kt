@@ -10,48 +10,54 @@ object ChatSession {
     var isConnected: Boolean = false
         private set
 
-    // Menyimpan koneksi Bluetooth
-    fun setConnection(
-        bluetoothSocket: BluetoothSocket
-    ) {
+    var onIncomingMessage: ((String) -> Unit)? = null
+    var onConnectionChanged: ((Boolean) -> Unit)? = null
+
+    fun setConnection(bluetoothSocket: BluetoothSocket) {
+
         disconnect()
 
         socket = bluetoothSocket
 
         messageManager = ChatMessageManager(
             bluetoothSocket,
+
             onMessageReceived = { message ->
                 onIncomingMessage?.invoke(message)
             },
+
             onError = {
                 disconnect()
             }
         )
 
         isConnected = true
+        onConnectionChanged?.invoke(true)
     }
 
-    // Callback pesan masuk
-    var onIncomingMessage: ((String) -> Unit)? = null
-
-    // Memulai penerimaan pesan
     fun startListening() {
         messageManager?.startListening()
     }
 
-    // Mengirim pesan
     fun sendMessage(message: String) {
+
         if (isConnected) {
             messageManager?.sendMessage(message)
         }
     }
 
-    // Memutuskan koneksi
     fun disconnect() {
+
+        val wasConnected = isConnected
+
         messageManager?.stop()
 
         messageManager = null
         socket = null
         isConnected = false
+
+        if (wasConnected) {
+            onConnectionChanged?.invoke(false)
+        }
     }
 }
