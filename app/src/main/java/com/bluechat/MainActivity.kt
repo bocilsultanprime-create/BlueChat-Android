@@ -2,17 +2,26 @@ package com.bluechat
 
 import android.app.Activity
 import android.os.Bundle
+import android.bluetooth.BluetoothDevice
+import android.content.Intent
 import android.graphics.Color
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
-import android.bluetooth.BluetoothDevice
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var deviceList: LinearLayout
     private lateinit var scanner: BluetoothScanner
+
+    private val connectionExecutor =
+        Executors.newSingleThreadExecutor()
+
+    private val connectionManager by lazy {
+        BluetoothConnection(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,10 +46,10 @@ class MainActivity : Activity() {
         }
 
         status = TextView(this).apply {
-            text = "Bluetooth belum diperiksa"
-            textSize = 15f
+            text = "Bluetooth Ready"
+            textSize = 16f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(Color.GREEN)
             setPadding(0, 25, 0, 25)
         }
 
@@ -53,7 +62,7 @@ class MainActivity : Activity() {
         }
 
         val deviceTitle = TextView(this).apply {
-            text = "Perangkat ditemukan:"
+            text = "Pilih perangkat:"
             textSize = 18f
             setTextColor(Color.WHITE)
             setPadding(0, 25, 0, 15)
@@ -73,10 +82,8 @@ class MainActivity : Activity() {
     }
 
     private fun checkBluetoothPermission() {
-
         if (BluetoothPermissionManager.hasPermissions(this)) {
             status.text = "Bluetooth siap digunakan"
-            status.setTextColor(Color.GREEN)
         } else {
             BluetoothPermissionManager.requestPermissions(this)
         }
@@ -89,26 +96,27 @@ class MainActivity : Activity() {
             return
         }
 
-        val manager = BlueBluetoothManager(this)
-
-        if (!manager.isBluetoothAvailable()) {
-            status.text = "Bluetooth tidak tersedia"
-            return
-        }
-
-        if (!manager.isBluetoothEnabled()) {
-            status.text = "Aktifkan Bluetooth terlebih dahulu"
-            return
-        }
-
         try {
-            scanner = BluetoothScanner(this) { device ->
-                addDevice(device)
+            val manager = BlueBluetoothManager(this)
+
+            if (!manager.isBluetoothEnabled()) {
+                status.text = "Aktifkan Bluetooth dahulu"
+                return
+            }
+
+            if (::scanner.isInitialized) {
+                scanner.stopScan()
             }
 
             deviceList.removeAllViews()
 
-            status.text = "Sedang mencari perangkat..."
+            scanner = BluetoothScanner(this) { device ->
+                runOnUiThread {
+                    addDevice(device)
+                }
+            }
+
+            status.text = "Mencari perangkat..."
 
             scanner.startScan()
 
@@ -119,18 +127,19 @@ class MainActivity : Activity() {
 
     private fun addDevice(device: BluetoothDevice) {
 
-        val deviceName = try {
-            device.name ?: "Perangkat tidak dikenal"
+        val name = try {
+            device.name ?: "Unknown Device"
         } catch (e: SecurityException) {
-            "Perangkat Bluetooth"
+            "Bluetooth Device"
         }
 
-        val item = TextView(this).apply {
-            text = "📱 $deviceName"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(15, 20, 15, 20)
-            setBackgroundColor(Color.rgb(30, 45, 65))
+        val item = Button(this).apply {
+            text = "📱 $name\nHubungkan"
+            textSize = 15f
+
+            setOnClickListener {
+                connectToDevice(device)
+            }
         }
 
         deviceList.addView(
@@ -142,10 +151,79 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun connectToDevice(device: BluetoothDevice) {
+
+        if (!BluetoothPermissionManager.hasPermissions(this)) {
+            BluetoothPermissionManager.requestPermissions(this)
+            return
+        }
+
+        try {
+            if (::scanner.isInitialized) {
+                scanner.stopScan()
+            }
+
+            status.text = "Memeriksa perangkat..."
+
+            if (device.bondState != BluetoothDevice.BOND_BONDED) {
+
+                status.text = "Memulai proses pairing..."
+
+                val started = device.createBond()
+
+                if (!started) {
+                    status.text = "Pairing gagal dimulai"
+                } else {
+                    status.text =
+                        "Silakan selesaikan pairing melalui pengaturan Bluetooth Android."
+                }
+
+                return
+            }
+
+            establishConnection(device)
+
+        } catch (e: SecurityException) {
+            status.text = "Izin Bluetooth ditolak"
+        }
+    }
+
+    private fun establishConnection(device: BluetoothDevice) {
+
+        status.text = "Menghubungkan..."
+
+        connectionManager.connect(
+            device,
+
+            onConnected = { socket ->
+
+                runOnUiThread {
+                    ChatSession.setConnection(socket)
+
+                    status.text = "Terhubung!"
+
+                    startActivity(
+                        Intent(this, ChatActivity::class.java)
+                    )
+                }
+            },
+
+            onError = { error ->
+
+                runOnUiThread {
+                    status.text =
+                        "Koneksi gagal: ${error.message}"
+                }
+            }
+        )
+    }
+
     override fun onDestroy() {
         if (::scanner.isInitialized) {
             scanner.stopScan()
         }
+
+        connectionExecutor.shutdown()
 
         super.onDestroy()
     }
