@@ -11,13 +11,17 @@ class ChatMessageManager(
     private val socket: BluetoothSocket,
     private val onMessageReceived: (String) -> Unit,
     private val onImageReceived: (ByteArray) -> Unit,
+    private val onAudioReceived: (ByteArray) -> Unit,
     private val onError: (Exception) -> Unit
 ) {
 
     companion object {
         private const val TYPE_TEXT = 1
         private const val TYPE_IMAGE = 2
+        private const val TYPE_AUDIO = 3
+
         private const val MAX_IMAGE_SIZE = 5 * 1024 * 1024
+        private const val MAX_AUDIO_SIZE = 3 * 1024 * 1024
     }
 
     private val input = DataInputStream(socket.inputStream)
@@ -31,6 +35,7 @@ class ChatMessageManager(
     private val writeLock = Any()
 
     fun startListening() {
+
         if (running) return
 
         running = true
@@ -56,11 +61,26 @@ class ChatMessageManager(
                                 throw IOException("Ukuran foto tidak valid")
                             }
 
-                            val imageBytes = ByteArray(size)
-                            input.readFully(imageBytes)
+                            val bytes = ByteArray(size)
+                            input.readFully(bytes)
 
                             mainHandler.post {
-                                onImageReceived(imageBytes)
+                                onImageReceived(bytes)
+                            }
+                        }
+
+                        TYPE_AUDIO -> {
+                            val size = input.readInt()
+
+                            if (size <= 0 || size > MAX_AUDIO_SIZE) {
+                                throw IOException("Ukuran audio tidak valid")
+                            }
+
+                            val bytes = ByteArray(size)
+                            input.readFully(bytes)
+
+                            mainHandler.post {
+                                onAudioReceived(bytes)
                             }
                         }
 
@@ -87,6 +107,7 @@ class ChatMessageManager(
     }
 
     fun sendMessage(message: String) {
+
         Thread {
             try {
                 synchronized(writeLock) {
@@ -102,10 +123,26 @@ class ChatMessageManager(
         }.start()
     }
 
-    fun sendImage(imageBytes: ByteArray) {
-        if (imageBytes.isEmpty() || imageBytes.size > MAX_IMAGE_SIZE) {
+    fun sendImage(bytes: ByteArray) {
+
+        sendBinary(TYPE_IMAGE, bytes, MAX_IMAGE_SIZE, "Foto")
+    }
+
+    fun sendAudio(bytes: ByteArray) {
+
+        sendBinary(TYPE_AUDIO, bytes, MAX_AUDIO_SIZE, "Audio")
+    }
+
+    private fun sendBinary(
+        type: Int,
+        bytes: ByteArray,
+        maxSize: Int,
+        label: String
+    ) {
+
+        if (bytes.isEmpty() || bytes.size > maxSize) {
             mainHandler.post {
-                onError(IOException("Foto maksimal 5 MB"))
+                onError(IOException("$label terlalu besar atau kosong"))
             }
             return
         }
@@ -113,9 +150,9 @@ class ChatMessageManager(
         Thread {
             try {
                 synchronized(writeLock) {
-                    output.writeByte(TYPE_IMAGE)
-                    output.writeInt(imageBytes.size)
-                    output.write(imageBytes)
+                    output.writeByte(type)
+                    output.writeInt(bytes.size)
+                    output.write(bytes)
                     output.flush()
                 }
             } catch (e: Exception) {
@@ -127,6 +164,7 @@ class ChatMessageManager(
     }
 
     fun stop() {
+
         running = false
 
         try {
