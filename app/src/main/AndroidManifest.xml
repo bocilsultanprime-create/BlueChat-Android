@@ -5,6 +5,7 @@
         android:name="android.hardware.bluetooth"
         android:required="true" />
 
+    <!-- Bluetooth Android 11 ke bawah -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
@@ -14,10 +15,16 @@
         android:maxSdkVersion="30" />
 
     <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
+
+    <!-- Bluetooth Android 12 ke atas -->
+    <uses-permission
         android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <uses-permission
-        android:name="android.permission.BLUETOOTH_SCAN" />
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
 
     <application
         android:allowBackup="true"
@@ -25,6 +32,7 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
 
+        <!-- Halaman utama -->
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -35,6 +43,11 @@
             </intent-filter>
 
         </activity>
+
+        <!-- Halaman percakapan -->
+        <activity
+            android:name=".ChatActivity"
+            android:exported="false" />
 
     </application>
 
