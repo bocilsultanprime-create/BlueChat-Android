@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.bluetooth.BluetoothServerSocket
+import android.bluetooth.BluetoothDevice
 import android.content.Context
 import java.io.IOException
 import java.util.UUID
@@ -14,78 +15,129 @@ class BluetoothConnection(context: Context) {
         private const val APP_NAME = "BlueChat"
 
         private val APP_UUID: UUID =
-            UUID.fromString(
-                "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-            )
+            UUID.fromString("7c9e6679-7425-40de-944b-e07fc1f90ae7")
     }
 
     private val manager =
-        context.getSystemService(Context.BLUETOOTH_SERVICE)
-                as BluetoothManager
+        context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
 
-    private val adapter: BluetoothAdapter? =
-        manager.adapter
+    private val adapter: BluetoothAdapter? = manager.adapter
 
+    @Volatile
     private var serverSocket: BluetoothServerSocket? = null
+
+    @Volatile
     private var socket: BluetoothSocket? = null
 
-    // Menunggu koneksi dari HP lain
+    @Volatile
+    private var running = false
+
+    @Synchronized
     fun startServer(
         onConnected: (BluetoothSocket) -> Unit,
         onError: (Exception) -> Unit
     ) {
+
+        if (running) {
+            onError(IOException("Server sudah berjalan"))
+            return
+        }
+
+        running = true
+
         Thread {
             try {
-                serverSocket =
+                val newServerSocket =
                     adapter?.listenUsingRfcommWithServiceRecord(
                         APP_NAME,
                         APP_UUID
-                    )
+                    ) ?: throw IOException("Bluetooth tidak tersedia")
 
-                val connectedSocket =
-                    serverSocket?.accept()
-                        ?: throw IOException("Server gagal dibuat")
+                serverSocket = newServerSocket
+
+                val connectedSocket = newServerSocket.accept()
+
+                if (!running) {
+                    connectedSocket.close()
+                    return@Thread
+                }
 
                 socket = connectedSocket
-                serverSocket?.close()
+
+                newServerSocket.close()
+                serverSocket = null
 
                 onConnected(connectedSocket)
 
             } catch (e: Exception) {
-                onError(e)
+
+                if (running) {
+                    onError(e)
+                }
+
+            } finally {
+                running = false
             }
         }.start()
     }
 
-    // Menghubungkan ke HP lain
+    @Synchronized
     fun connect(
-        device: android.bluetooth.BluetoothDevice,
+        device: BluetoothDevice,
         onConnected: (BluetoothSocket) -> Unit,
         onError: (Exception) -> Unit
     ) {
+
+        if (running) {
+            onError(IOException("Koneksi sedang berjalan"))
+            return
+        }
+
+        running = true
+
         Thread {
+            var newSocket: BluetoothSocket? = null
+
             try {
+
                 adapter?.cancelDiscovery()
 
-                val bluetoothSocket =
-                    device.createRfcommSocketToServiceRecord(
-                        APP_UUID
-                    )
+                newSocket =
+                    device.createRfcommSocketToServiceRecord(APP_UUID)
 
-                bluetoothSocket.connect()
+                newSocket.connect()
 
-                socket = bluetoothSocket
+                if (!running) {
+                    newSocket.close()
+                    return@Thread
+                }
 
-                onConnected(bluetoothSocket)
+                socket = newSocket
+
+                onConnected(newSocket)
 
             } catch (e: Exception) {
-                onError(e)
+
+                try {
+                    newSocket?.close()
+                } catch (_: IOException) {
+                }
+
+                if (running) {
+                    onError(e)
+                }
+
+            } finally {
+                running = false
             }
         }.start()
     }
 
-    // Memutuskan koneksi
+    @Synchronized
     fun disconnect() {
+
+        running = false
+
         try {
             socket?.close()
             serverSocket?.close()
