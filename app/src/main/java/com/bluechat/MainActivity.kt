@@ -322,7 +322,10 @@ class MainActivity : Activity() {
             connectionManager.startServer(
                 onConnected = { socket ->
                     runOnUiThread {
-                        ChatSession.setConnection(socket)
+                        ChatSession.setConnection(
+                            socket,
+                            this@MainActivity
+                        )
                         openChat()
                     }
                 },
@@ -457,7 +460,10 @@ class MainActivity : Activity() {
                 device,
                 onConnected = { socket ->
                     runOnUiThread {
-                        ChatSession.setConnection(socket)
+                        ChatSession.setConnection(
+                            socket,
+                            this@MainActivity
+                        )
                         openChat()
                     }
                 },
