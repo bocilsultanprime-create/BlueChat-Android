@@ -11,12 +11,15 @@ import android.media.MediaRecorder
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
 import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
+import java.util.UUID
 
 class ChatActivity : Activity() {
 
@@ -24,10 +27,13 @@ class ChatActivity : Activity() {
     private lateinit var messageInput: EditText
     private lateinit var scrollView: ScrollView
     private lateinit var statusText: TextView
+    private lateinit var typingText: TextView
 
     private lateinit var sendButton: Button
     private lateinit var photoButton: Button
     private lateinit var voiceButton: Button
+
+    private val messageStatusViews = mutableMapOf<String, TextView>()
 
     private var recorder: MediaRecorder? = null
     private var recordingFile: File? = null
@@ -36,6 +42,10 @@ class ChatActivity : Activity() {
     private var mediaPlayer: MediaPlayer? = null
 
     private val handler = Handler(Looper.getMainLooper())
+
+    private var localTyping = false
+    private var typingAnimationRunning = false
+    private var typingDots = 0
 
     companion object {
         private const val REQUEST_PHOTO = 201
@@ -57,6 +67,26 @@ class ChatActivity : Activity() {
         }
     }
 
+    private val stopTypingRunnable = Runnable {
+        if (localTyping) {
+            localTyping = false
+            ChatSession.sendTyping(false)
+        }
+    }
+
+    private val typingAnimationRunnable = object : Runnable {
+        override fun run() {
+
+            if (!typingAnimationRunning) return
+
+            typingDots = (typingDots % 3) + 1
+
+            typingText.text = "Sedang mengetik" + ".".repeat(typingDots)
+
+            handler.postDelayed(this, 400)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -65,6 +95,40 @@ class ChatActivity : Activity() {
         ChatSession.onIncomingMessage = { message ->
             runOnUiThread {
                 addMessage(message, false)
+            }
+        }
+
+        ChatSession.onIncomingChatMessage = { messageId, message ->
+            runOnUiThread {
+
+                addMessage(message, false)
+
+                // Pesan sudah ditampilkan, kirim status dibaca.
+                ChatSession.sendReadReceipt(messageId)
+            }
+        }
+
+        ChatSession.onMessageSent = { messageId ->
+            runOnUiThread {
+                updateMessageStatus(messageId, "✓")
+            }
+        }
+
+        ChatSession.onMessageDelivered = { messageId ->
+            runOnUiThread {
+                updateMessageStatus(messageId, "✓✓")
+            }
+        }
+
+        ChatSession.onMessageRead = { messageId ->
+            runOnUiThread {
+                updateMessageStatus(messageId, "✓✓", true)
+            }
+        }
+
+        ChatSession.onTypingChanged = { isTyping ->
+            runOnUiThread {
+                showRemoteTyping(isTyping)
             }
         }
 
@@ -115,6 +179,13 @@ class ChatActivity : Activity() {
             setTextColor(Color.WHITE)
         }
 
+        typingText = TextView(this).apply {
+            text = ""
+            textSize = 13f
+            setTextColor(Color.CYAN)
+            visibility = android.view.View.GONE
+        }
+
         val disconnectButton = Button(this).apply {
             text = "PUTUSKAN KONEKSI"
 
@@ -130,6 +201,7 @@ class ChatActivity : Activity() {
 
         header.addView(title)
         header.addView(statusText)
+        header.addView(typingText)
         header.addView(disconnectButton)
 
         scrollView = ScrollView(this)
@@ -160,6 +232,54 @@ class ChatActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             setSingleLine(true)
+
+            addTextChangedListener(object : TextWatcher {
+
+                override fun beforeTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    count: Int,
+                    after: Int
+                ) {
+                }
+
+                override fun onTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    before: Int,
+                    count: Int
+                ) {
+
+                    if (!ChatSession.isConnected) return
+
+                    if (!s.isNullOrEmpty()) {
+
+                        if (!localTyping) {
+                            localTyping = true
+                            ChatSession.sendTyping(true)
+                        }
+
+                        handler.removeCallbacks(stopTypingRunnable)
+
+                        handler.postDelayed(
+                            stopTypingRunnable,
+                            1200
+                        )
+
+                    } else {
+
+                        handler.removeCallbacks(stopTypingRunnable)
+
+                        if (localTyping) {
+                            localTyping = false
+                            ChatSession.sendTyping(false)
+                        }
+                    }
+                }
+
+                override fun afterTextChanged(s: Editable?) {
+                }
+            })
         }
 
         sendButton = Button(this).apply {
@@ -216,6 +336,13 @@ class ChatActivity : Activity() {
         } else {
             statusText.text = "● Disconnected"
             statusText.setTextColor(Color.RED)
+
+            showRemoteTyping(false)
+
+            if (localTyping) {
+                localTyping = false
+                handler.removeCallbacks(stopTypingRunnable)
+            }
         }
 
         sendButton.isEnabled = connected
@@ -234,20 +361,31 @@ class ChatActivity : Activity() {
             return
         }
 
-        ChatSession.sendMessage(message)
+        val messageId = UUID.randomUUID().toString()
 
-        addMessage(message, true)
+        ChatSession.sendChatMessage(messageId, message)
+
+        addMessage(message, true, messageId)
 
         messageInput.text.clear()
+
+        handler.removeCallbacks(stopTypingRunnable)
+
+        if (localTyping) {
+            localTyping = false
+            ChatSession.sendTyping(false)
+        }
     }
 
-    private fun addMessage(message: String, isMine: Boolean) {
+    private fun addMessage(
+        message: String,
+        isMine: Boolean,
+        messageId: String? = null
+    ) {
 
-        val text = TextView(this).apply {
-            this.text = message
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(18, 12, 18, 12)
+        val bubble = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 12, 18, 8)
 
             setBackgroundColor(
                 if (isMine) {
@@ -258,7 +396,74 @@ class ChatActivity : Activity() {
             )
         }
 
-        addBubble(text, isMine)
+        val text = TextView(this).apply {
+            this.text = message
+            textSize = 16f
+            setTextColor(Color.WHITE)
+        }
+
+        bubble.addView(text)
+
+        if (isMine && messageId != null) {
+
+            val receipt = TextView(this).apply {
+                text = "✓"
+                textSize = 12f
+                gravity = Gravity.END
+                setTextColor(Color.LTGRAY)
+            }
+
+            bubble.addView(receipt)
+
+            messageStatusViews[messageId] = receipt
+        }
+
+        addBubble(bubble, isMine)
+    }
+
+    private fun updateMessageStatus(
+        messageId: String,
+        status: String,
+        isRead: Boolean = false
+    ) {
+
+        val statusView = messageStatusViews[messageId] ?: return
+
+        statusView.text = status
+
+        statusView.setTextColor(
+            if (isRead) {
+                Color.CYAN
+            } else {
+                Color.LTGRAY
+            }
+        )
+    }
+
+    private fun showRemoteTyping(isTyping: Boolean) {
+
+        if (isTyping) {
+
+            typingText.visibility = android.view.View.VISIBLE
+
+            if (!typingAnimationRunning) {
+
+                typingAnimationRunning = true
+                typingDots = 0
+
+                handler.removeCallbacks(typingAnimationRunnable)
+                handler.post(typingAnimationRunnable)
+            }
+
+        } else {
+
+            typingAnimationRunning = false
+
+            handler.removeCallbacks(typingAnimationRunnable)
+
+            typingText.text = ""
+            typingText.visibility = android.view.View.GONE
+        }
     }
 
     private fun openPhotoPicker() {
@@ -670,6 +875,12 @@ class ChatActivity : Activity() {
     override fun onDestroy() {
 
         handler.removeCallbacks(recordingTimeout)
+        handler.removeCallbacks(stopTypingRunnable)
+        handler.removeCallbacks(typingAnimationRunnable)
+
+        if (localTyping && ChatSession.isConnected) {
+            ChatSession.sendTyping(false)
+        }
 
         if (isRecording) {
             cancelRecording()
@@ -679,9 +890,15 @@ class ChatActivity : Activity() {
         mediaPlayer = null
 
         ChatSession.onIncomingMessage = null
+        ChatSession.onIncomingChatMessage = null
         ChatSession.onIncomingImage = null
         ChatSession.onIncomingAudio = null
         ChatSession.onConnectionChanged = null
+
+        ChatSession.onMessageSent = null
+        ChatSession.onMessageDelivered = null
+        ChatSession.onMessageRead = null
+        ChatSession.onTypingChanged = null
 
         super.onDestroy()
     }
