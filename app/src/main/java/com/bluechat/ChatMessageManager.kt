@@ -18,7 +18,12 @@ class ChatMessageManager(
     private val onImageReceived: (ByteArray) -> Unit,
     private val onAudioReceived: (ByteArray) -> Unit,
     private val onError: (Exception) -> Unit,
-    private val onProfileReceived: (RemoteProfile) -> Unit = {}
+    private val onProfileReceived: (RemoteProfile) -> Unit = {},
+    private val onChatMessageReceived: (String, String) -> Unit = { _, _ -> },
+    private val onMessageSent: (String) -> Unit = {},
+    private val onMessageDelivered: (String) -> Unit = {},
+    private val onMessageRead: (String) -> Unit = {},
+    private val onTypingChanged: (Boolean) -> Unit = {}
 ) {
 
     companion object {
@@ -27,10 +32,17 @@ class ChatMessageManager(
         private const val TYPE_AUDIO = 3
         private const val TYPE_PROFILE = 4
 
+        private const val TYPE_CHAT_MESSAGE = 5
+        private const val TYPE_DELIVERED = 6
+        private const val TYPE_READ = 7
+        private const val TYPE_TYPING = 8
+
         private const val MAX_IMAGE_SIZE = 5 * 1024 * 1024
         private const val MAX_AUDIO_SIZE = 3 * 1024 * 1024
         private const val MAX_PROFILE_PHOTO_SIZE = 512 * 1024
         private const val MAX_USERNAME_LENGTH = 64
+        private const val MAX_MESSAGE_LENGTH = 4000
+        private const val MAX_ID_LENGTH = 128
     }
 
     private val input = DataInputStream(socket.inputStream)
@@ -129,6 +141,53 @@ class ChatMessageManager(
                             }
                         }
 
+                        TYPE_CHAT_MESSAGE -> {
+
+                            val messageId = input.readUTF()
+                            val message = input.readUTF()
+
+                            if (messageId.isBlank() ||
+                                messageId.length > MAX_ID_LENGTH ||
+                                message.length > MAX_MESSAGE_LENGTH
+                            ) {
+                                throw IOException("Pesan tidak valid")
+                            }
+
+                            // Beri tahu pengirim bahwa pesan sudah diterima.
+                            sendControl(TYPE_DELIVERED, messageId)
+
+                            mainHandler.post {
+                                onChatMessageReceived(messageId, message)
+                            }
+                        }
+
+                        TYPE_DELIVERED -> {
+
+                            val messageId = input.readUTF()
+
+                            mainHandler.post {
+                                onMessageDelivered(messageId)
+                            }
+                        }
+
+                        TYPE_READ -> {
+
+                            val messageId = input.readUTF()
+
+                            mainHandler.post {
+                                onMessageRead(messageId)
+                            }
+                        }
+
+                        TYPE_TYPING -> {
+
+                            val isTyping = input.readBoolean()
+
+                            mainHandler.post {
+                                onTypingChanged(isTyping)
+                            }
+                        }
+
                         else -> {
                             throw IOException(
                                 "Jenis pesan tidak dikenal: $type"
@@ -151,7 +210,7 @@ class ChatMessageManager(
         }.start()
     }
 
-    // SEND TEXT MESSAGE
+    // PESAN TEKS LAMA
     fun sendMessage(message: String) {
 
         Thread {
@@ -167,19 +226,98 @@ class ChatMessageManager(
         }.start()
     }
 
-    // SEND IMAGE
-    fun sendImage(bytes: ByteArray) {
+    // PESAN TEKS DENGAN ID UNIK
+    fun sendChatMessage(messageId: String, message: String) {
 
+        if (messageId.isBlank() ||
+            messageId.length > MAX_ID_LENGTH ||
+            message.length > MAX_MESSAGE_LENGTH
+        ) {
+            reportError(IOException("Pesan tidak valid"))
+            return
+        }
+
+        Thread {
+            try {
+                synchronized(writeLock) {
+
+                    output.writeByte(TYPE_CHAT_MESSAGE)
+                    output.writeUTF(messageId)
+                    output.writeUTF(message)
+                    output.flush()
+                }
+
+                mainHandler.post {
+                    onMessageSent(messageId)
+                }
+
+            } catch (e: Exception) {
+                reportError(e)
+            }
+        }.start()
+    }
+
+    // KIRIM STATUS PESAN DITERIMA
+    fun sendDeliveredReceipt(messageId: String) {
+        sendControl(TYPE_DELIVERED, messageId)
+    }
+
+    // KIRIM STATUS PESAN DIBACA
+    fun sendReadReceipt(messageId: String) {
+        sendControl(TYPE_READ, messageId)
+    }
+
+    // KIRIM STATUS SEDANG MENGETIK
+    fun sendTyping(isTyping: Boolean) {
+
+        Thread {
+            try {
+                synchronized(writeLock) {
+                    output.writeByte(TYPE_TYPING)
+                    output.writeBoolean(isTyping)
+                    output.flush()
+                }
+            } catch (e: Exception) {
+                reportError(e)
+            }
+        }.start()
+    }
+
+    // KIRIM KONTROL STATUS
+    private fun sendControl(type: Int, messageId: String) {
+
+        if (messageId.isBlank() ||
+            messageId.length > MAX_ID_LENGTH
+        ) {
+            return
+        }
+
+        Thread {
+            try {
+                synchronized(writeLock) {
+
+                    output.writeByte(type)
+                    output.writeUTF(messageId)
+                    output.flush()
+                }
+
+            } catch (e: Exception) {
+                reportError(e)
+            }
+        }.start()
+    }
+
+    // KIRIM FOTO
+    fun sendImage(bytes: ByteArray) {
         sendBinary(TYPE_IMAGE, bytes, MAX_IMAGE_SIZE, "Foto")
     }
 
-    // SEND AUDIO
+    // KIRIM AUDIO
     fun sendAudio(bytes: ByteArray) {
-
         sendBinary(TYPE_AUDIO, bytes, MAX_AUDIO_SIZE, "Audio")
     }
 
-    // SEND PROFILE
+    // KIRIM PROFIL
     fun sendProfile(
         username: String,
         photoBytes: ByteArray?
@@ -206,7 +344,6 @@ class ChatMessageManager(
                 synchronized(writeLock) {
 
                     output.writeByte(TYPE_PROFILE)
-
                     output.writeUTF(cleanUsername)
 
                     if (photoBytes == null || photoBytes.isEmpty()) {
@@ -225,7 +362,7 @@ class ChatMessageManager(
         }.start()
     }
 
-    // SEND BINARY DATA
+    // KIRIM DATA BINARY
     private fun sendBinary(
         type: Int,
         bytes: ByteArray,
