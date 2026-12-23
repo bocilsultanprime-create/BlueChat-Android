@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Bluetooth Hardware -->
     <uses-feature
         android:name="android.hardware.bluetooth"
         android:required="true" />
 
-    <!-- Bluetooth Android 11 ke bawah -->
+    <!-- Bluetooth Android versi lama -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
@@ -44,9 +45,14 @@
 
         </activity>
 
-        <!-- Halaman percakapan -->
+        <!-- Halaman chat -->
         <activity
             android:name=".ChatActivity"
+            android:exported="false" />
+
+        <!-- Halaman profil -->
+        <activity
+            android:name=".ProfileActivity"
             android:exported="false" />
 
     </application>
