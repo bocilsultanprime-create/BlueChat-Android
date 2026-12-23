@@ -4,20 +4,20 @@ import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Button
-import android.widget.Toast
+import android.view.ViewGroup
+import android.widget.*
+import android.bluetooth.BluetoothDevice
 
 class MainActivity : Activity() {
 
     private lateinit var status: TextView
+    private lateinit var deviceList: LinearLayout
+    private lateinit var scanner: BluetoothScanner
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         createInterface()
-
         checkBluetoothPermission()
     }
 
@@ -25,45 +25,49 @@ class MainActivity : Activity() {
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(30, 30, 30, 30)
+            setPadding(25, 35, 25, 25)
             setBackgroundColor(Color.rgb(15, 20, 35))
         }
 
         val title = TextView(this).apply {
             text = "BlueChat"
-            textSize = 36f
+            textSize = 34f
+            gravity = Gravity.CENTER
             setTextColor(Color.CYAN)
-            gravity = Gravity.CENTER
-        }
-
-        val subtitle = TextView(this).apply {
-            text = "Offline Bluetooth Messenger"
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
         }
 
         status = TextView(this).apply {
-            text = "Memeriksa Bluetooth..."
-            textSize = 16f
-            setTextColor(Color.YELLOW)
+            text = "Bluetooth belum diperiksa"
+            textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(0, 35, 0, 35)
+            setTextColor(Color.WHITE)
+            setPadding(0, 25, 0, 25)
         }
 
-        val permissionButton = Button(this).apply {
-            text = "Aktifkan Izin Bluetooth"
+        val scanButton = Button(this).apply {
+            text = "SCAN BLUETOOTH"
 
             setOnClickListener {
-                checkBluetoothPermission()
+                startBluetoothScan()
             }
         }
 
+        val deviceTitle = TextView(this).apply {
+            text = "Perangkat ditemukan:"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setPadding(0, 25, 0, 15)
+        }
+
+        deviceList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
         layout.addView(title)
-        layout.addView(subtitle)
         layout.addView(status)
-        layout.addView(permissionButton)
+        layout.addView(scanButton)
+        layout.addView(deviceTitle)
+        layout.addView(deviceList)
 
         setContentView(layout)
     }
@@ -71,48 +75,78 @@ class MainActivity : Activity() {
     private fun checkBluetoothPermission() {
 
         if (BluetoothPermissionManager.hasPermissions(this)) {
-
-            status.text = "Izin Bluetooth tersedia"
+            status.text = "Bluetooth siap digunakan"
             status.setTextColor(Color.GREEN)
-
         } else {
-
-            status.text = "Memerlukan izin Bluetooth"
-            status.setTextColor(Color.YELLOW)
-
             BluetoothPermissionManager.requestPermissions(this)
         }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(
-            requestCode,
-            permissions,
-            grantResults
-        )
+    private fun startBluetoothScan() {
 
-        if (requestCode == BluetoothPermissionManager.REQUEST_CODE) {
-
-            if (BluetoothPermissionManager.hasPermissions(this)) {
-
-                status.text = "Izin Bluetooth berhasil diberikan"
-                status.setTextColor(Color.GREEN)
-
-                Toast.makeText(
-                    this,
-                    "BlueChat siap!",
-                    Toast.LENGTH_SHORT
-                ).show()
-
-            } else {
-
-                status.text = "Izin Bluetooth belum diberikan"
-                status.setTextColor(Color.RED)
-            }
+        if (!BluetoothPermissionManager.hasPermissions(this)) {
+            BluetoothPermissionManager.requestPermissions(this)
+            return
         }
+
+        val manager = BlueBluetoothManager(this)
+
+        if (!manager.isBluetoothAvailable()) {
+            status.text = "Bluetooth tidak tersedia"
+            return
+        }
+
+        if (!manager.isBluetoothEnabled()) {
+            status.text = "Aktifkan Bluetooth terlebih dahulu"
+            return
+        }
+
+        try {
+            scanner = BluetoothScanner(this) { device ->
+                addDevice(device)
+            }
+
+            deviceList.removeAllViews()
+
+            status.text = "Sedang mencari perangkat..."
+
+            scanner.startScan()
+
+        } catch (e: SecurityException) {
+            status.text = "Izin Bluetooth diperlukan"
+        }
+    }
+
+    private fun addDevice(device: BluetoothDevice) {
+
+        val deviceName = try {
+            device.name ?: "Perangkat tidak dikenal"
+        } catch (e: SecurityException) {
+            "Perangkat Bluetooth"
+        }
+
+        val item = TextView(this).apply {
+            text = "📱 $deviceName"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(15, 20, 15, 20)
+            setBackgroundColor(Color.rgb(30, 45, 65))
+        }
+
+        deviceList.addView(
+            item,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+    }
+
+    override fun onDestroy() {
+        if (::scanner.isInitialized) {
+            scanner.stopScan()
+        }
+
+        super.onDestroy()
     }
 }
