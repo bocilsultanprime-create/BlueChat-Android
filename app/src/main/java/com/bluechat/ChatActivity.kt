@@ -407,7 +407,7 @@ class ChatActivity : Activity() {
         if (isMine && messageId != null) {
 
             val receipt = TextView(this).apply {
-                text = "✓"
+                this.text = "✓"
                 textSize = 12f
                 gravity = Gravity.END
                 setTextColor(Color.LTGRAY)
