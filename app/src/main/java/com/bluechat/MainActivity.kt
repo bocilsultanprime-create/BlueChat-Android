@@ -8,16 +8,12 @@ import android.graphics.Color
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
-import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var deviceList: LinearLayout
     private lateinit var scanner: BluetoothScanner
-
-    private val connectionExecutor =
-        Executors.newSingleThreadExecutor()
 
     private val connectionManager by lazy {
         BluetoothConnection(this)
@@ -53,6 +49,14 @@ class MainActivity : Activity() {
             setPadding(0, 25, 0, 25)
         }
 
+        val serverButton = Button(this).apply {
+            text = "MENUNGGU KONEKSI"
+
+            setOnClickListener {
+                startServer()
+            }
+        }
+
         val scanButton = Button(this).apply {
             text = "SCAN BLUETOOTH"
 
@@ -62,7 +66,7 @@ class MainActivity : Activity() {
         }
 
         val deviceTitle = TextView(this).apply {
-            text = "Pilih perangkat:"
+            text = "Perangkat ditemukan:"
             textSize = 18f
             setTextColor(Color.WHITE)
             setPadding(0, 25, 0, 15)
@@ -74,6 +78,7 @@ class MainActivity : Activity() {
 
         layout.addView(title)
         layout.addView(status)
+        layout.addView(serverButton)
         layout.addView(scanButton)
         layout.addView(deviceTitle)
         layout.addView(deviceList)
@@ -82,6 +87,7 @@ class MainActivity : Activity() {
     }
 
     private fun checkBluetoothPermission() {
+
         if (BluetoothPermissionManager.hasPermissions(this)) {
             status.text = "Bluetooth siap digunakan"
         } else {
@@ -89,6 +95,45 @@ class MainActivity : Activity() {
         }
     }
 
+    // MODE SERVER
+    private fun startServer() {
+
+        if (!BluetoothPermissionManager.hasPermissions(this)) {
+            BluetoothPermissionManager.requestPermissions(this)
+            return
+        }
+
+        status.text = "Menunggu koneksi dari HP lain..."
+
+        try {
+            connectionManager.startServer(
+
+                onConnected = { socket ->
+
+                    runOnUiThread {
+                        ChatSession.setConnection(socket)
+
+                        status.text = "Berhasil terhubung!"
+
+                        openChat()
+                    }
+                },
+
+                onError = { error ->
+
+                    runOnUiThread {
+                        status.text =
+                            "Server error: ${error.message}"
+                    }
+                }
+            )
+
+        } catch (e: SecurityException) {
+            status.text = "Izin Bluetooth diperlukan"
+        }
+    }
+
+    // SCAN BLUETOOTH
     private fun startBluetoothScan() {
 
         if (!BluetoothPermissionManager.hasPermissions(this)) {
@@ -121,10 +166,11 @@ class MainActivity : Activity() {
             scanner.startScan()
 
         } catch (e: SecurityException) {
-            status.text = "Izin Bluetooth diperlukan"
+            status.text = "Izin Bluetooth ditolak"
         }
     }
 
+    // MENAMPILKAN PERANGKAT
     private fun addDevice(device: BluetoothDevice) {
 
         val name = try {
@@ -135,22 +181,16 @@ class MainActivity : Activity() {
 
         val item = Button(this).apply {
             text = "📱 $name\nHubungkan"
-            textSize = 15f
 
             setOnClickListener {
                 connectToDevice(device)
             }
         }
 
-        deviceList.addView(
-            item,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
+        deviceList.addView(item)
     }
 
+    // MODE CLIENT
     private fun connectToDevice(device: BluetoothDevice) {
 
         if (!BluetoothPermissionManager.hasPermissions(this)) {
@@ -163,67 +203,55 @@ class MainActivity : Activity() {
                 scanner.stopScan()
             }
 
-            status.text = "Memeriksa perangkat..."
-
             if (device.bondState != BluetoothDevice.BOND_BONDED) {
 
-                status.text = "Memulai proses pairing..."
+                status.text = "Silakan lakukan pairing dahulu"
 
-                val started = device.createBond()
-
-                if (!started) {
-                    status.text = "Pairing gagal dimulai"
-                } else {
-                    status.text =
-                        "Silakan selesaikan pairing melalui pengaturan Bluetooth Android."
-                }
-
+                device.createBond()
                 return
             }
 
-            establishConnection(device)
+            status.text = "Menghubungkan..."
+
+            connectionManager.connect(
+                device,
+
+                onConnected = { socket ->
+
+                    runOnUiThread {
+                        ChatSession.setConnection(socket)
+
+                        status.text = "Terhubung!"
+
+                        openChat()
+                    }
+                },
+
+                onError = { error ->
+
+                    runOnUiThread {
+                        status.text =
+                            "Koneksi gagal: ${error.message}"
+                    }
+                }
+            )
 
         } catch (e: SecurityException) {
             status.text = "Izin Bluetooth ditolak"
         }
     }
 
-    private fun establishConnection(device: BluetoothDevice) {
-
-        status.text = "Menghubungkan..."
-
-        connectionManager.connect(
-            device,
-
-            onConnected = { socket ->
-
-                runOnUiThread {
-                    ChatSession.setConnection(socket)
-
-                    status.text = "Terhubung!"
-
-                    startActivity(
-                        Intent(this, ChatActivity::class.java)
-                    )
-                }
-            },
-
-            onError = { error ->
-
-                runOnUiThread {
-                    status.text =
-                        "Koneksi gagal: ${error.message}"
-                }
-            }
+    private fun openChat() {
+        startActivity(
+            Intent(this, ChatActivity::class.java)
         )
     }
 
     override fun onDestroy() {
+
         if (::scanner.isInitialized) {
             scanner.stopScan()
         }
-
-        connectionExecutor.shutdown()
 
         super.onDestroy()
     }
