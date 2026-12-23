@@ -39,7 +39,7 @@ class MainActivity : Activity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(25, 35, 25, 25)
-            setBackgroundColor(Color.rgb(15, 20, 35))
+            setBackgroundColor(Color.rgb(12, 16, 29))
         }
 
         val title = TextView(this).apply {
@@ -49,16 +49,38 @@ class MainActivity : Activity() {
             setTextColor(Color.CYAN)
         }
 
+        val username = TextView(this).apply {
+            text = "Halo, ${ProfileManager.getUsername(this@MainActivity)}"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(0, 10, 0, 20)
+        }
+
         status = TextView(this).apply {
             text = "Bluetooth Ready"
             textSize = 16f
             gravity = Gravity.CENTER
             setTextColor(Color.GREEN)
-            setPadding(0, 25, 0, 25)
+            setPadding(0, 15, 0, 20)
+        }
+
+        val profileButton = Button(this).apply {
+            text = "MY PROFILE"
+
+            setOnClickListener {
+                startActivity(
+                    Intent(
+                        this@MainActivity,
+                        ProfileActivity::class.java
+                    )
+                )
+            }
         }
 
         val serverButton = Button(this).apply {
             text = "MENUNGGU KONEKSI"
+
             setOnClickListener {
                 startServer()
             }
@@ -66,6 +88,7 @@ class MainActivity : Activity() {
 
         val scanButton = Button(this).apply {
             text = "SCAN BLUETOOTH"
+
             setOnClickListener {
                 startBluetoothScan()
             }
@@ -73,6 +96,7 @@ class MainActivity : Activity() {
 
         val pairedButton = Button(this).apply {
             text = "PERANGKAT TERPASANG"
+
             setOnClickListener {
                 showPairedDevices()
             }
@@ -90,6 +114,8 @@ class MainActivity : Activity() {
         }
 
         layout.addView(title)
+        layout.addView(username)
+        layout.addView(profileButton)
         layout.addView(status)
         layout.addView(serverButton)
         layout.addView(scanButton)
@@ -101,6 +127,7 @@ class MainActivity : Activity() {
     }
 
     private fun checkBluetoothPermission() {
+
         if (BluetoothPermissionManager.hasPermissions(this)) {
             status.text = "Bluetooth siap digunakan"
         } else {
@@ -133,7 +160,8 @@ class MainActivity : Activity() {
                 },
                 onError = { error ->
                     runOnUiThread {
-                        status.text = "Server error: ${error.message}"
+                        status.text =
+                            "Server error: ${error.message}"
                     }
                 }
             )
@@ -213,7 +241,7 @@ class MainActivity : Activity() {
         }
 
         val item = Button(this).apply {
-            text = "📱 $name\nHubungkan"
+            text = "📱 $name\nHUBUNGKAN"
 
             setOnClickListener {
                 connectToDevice(device)
@@ -270,7 +298,8 @@ class MainActivity : Activity() {
                 },
                 onError = { error ->
                     runOnUiThread {
-                        status.text = "Koneksi gagal: ${error.message}"
+                        status.text =
+                            "Koneksi gagal: ${error.message}"
                     }
                 }
             )
@@ -286,14 +315,8 @@ class MainActivity : Activity() {
         )
     }
 
-    override fun onDestroy() {
+    override fun onResume() {
+        super.onResume()
 
-        if (::scanner.isInitialized) {
-            scanner.stopScan()
-        }
-
-        pairingManager.stop()
-
-        super.onDestroy()
-    }
-}
+        if (::status.isInitialized) {
+            status.text = "Halo, ${ProfileManager.get
