@@ -4,24 +4,54 @@ import android.bluetooth.BluetoothSocket
 
 object ChatSession {
 
-    var socket: BluetoothSocket? = null
+    private var socket: BluetoothSocket? = null
+    private var messageManager: ChatMessageManager? = null
 
-    var isConnected: Boolean
-        get() = socket?.isConnected == true
-        private set(value) {}
+    var isConnected: Boolean = false
+        private set
 
+    // Menyimpan koneksi Bluetooth
     fun setConnection(
         bluetoothSocket: BluetoothSocket
     ) {
+        disconnect()
+
         socket = bluetoothSocket
+
+        messageManager = ChatMessageManager(
+            bluetoothSocket,
+            onMessageReceived = { message ->
+                onIncomingMessage?.invoke(message)
+            },
+            onError = {
+                disconnect()
+            }
+        )
+
+        isConnected = true
     }
 
-    fun disconnect() {
-        try {
-            socket?.close()
-        } catch (_: Exception) {
-        }
+    // Callback pesan masuk
+    var onIncomingMessage: ((String) -> Unit)? = null
 
+    // Memulai penerimaan pesan
+    fun startListening() {
+        messageManager?.startListening()
+    }
+
+    // Mengirim pesan
+    fun sendMessage(message: String) {
+        if (isConnected) {
+            messageManager?.sendMessage(message)
+        }
+    }
+
+    // Memutuskan koneksi
+    fun disconnect() {
+        messageManager?.stop()
+
+        messageManager = null
         socket = null
+        isConnected = false
     }
 }
